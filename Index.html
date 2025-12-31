@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>DB Test</title>
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+    <style>
+        body { font-family: Arial; padding: 20px; }
+        button { padding: 10px; margin: 5px; }
+        .success { color: green; }
+        .error { color: red; }
+    </style>
+</head>
+<body>
+    <h1>Supabase Connection Test</h1>
+    
+    <button onclick="testConnection()">Test Connection</button>
+    <button onclick="createUser()">Create Test User</button>
+    <button onclick="viewUsers()">View All Users</button>
+    
+    <div id="result" style="margin-top: 20px; padding: 10px; border: 1px solid #ccc;"></div>
+
+    <script>
+        // Your Supabase credentials
+        const SUPABASE_URL = 'https://yaqeeozyifxbygrvemsp.supabase.co';
+        const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlhcWVlb3p5aWZ4YnlncnZlbXNwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjcyMDE2MDMsImV4cCI6MjA4Mjc3NzYwM30.LohBsyR-jeSvQg1pClHlpUPI51Js5-cwN9T1Qra1czQ';
+        
+        const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        
+        function showResult(message, isError = false) {
+            const div = document.getElementById('result');
+            div.innerHTML = `<div class="${isError ? 'error' : 'success'}">${message}</div>`;
+            console.log(message);
+        }
+        
+        async function testConnection() {
+            try {
+                showResult('Testing connection...');
+                
+                // Try to get user count
+                const { data, error } = await supabase
+                    .from('users')
+                    .select('count', { count: 'exact', head: true });
+                
+                if (error) {
+                    showResult(`❌ ERROR: ${error.message}`, true);
+                    
+                    // If table doesn't exist, create it
+                    if (error.message.includes('relation "users" does not exist')) {
+                        showResult('Table not found. Let me create it...');
+                        await createTable();
+                    }
+                } else {
+                    showResult(`✅ CONNECTED! Found ${data} users in database.`);
+                }
+            } catch (err) {
+                showResult(`❌ FAILED: ${err.message}`, true);
+            }
+        }
+        
+        async function createTable() {
+            try {
+                // We can't create table via client, but we can insert
+                showResult('Trying to insert first user to create table...');
+                
+                const { error } = await supabase
+                    .from('users')
+                    .insert([{
+                        email: 'test@test.com',
+                        password_hash: 'test123',
+                        full_name: 'Test User'
+                    }]);
+                
+                if (error && error.message.includes('does not exist')) {
+                    showResult('❌ Table "users" does not exist. Please create it in Supabase:', true);
+                    showResult('Go to Supabase → SQL Editor → Run this SQL:', true);
+                    showResult(`<pre>
+CREATE TABLE users (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    full_name VARCHAR(100),
+    created_at TIMESTAMP DEFAULT NOW()
+);</pre>`, true);
+                } else if (error) {
+                    showResult(`❌ Error: ${error.message}`, true);
+                } else {
+                    showResult('✅ Table created and user inserted!');
+                }
+            } catch (err) {
+                showResult(`❌ Error: ${err.message}`, true);
+            }
+        }
+        
+        async function createUser() {
+            const email = `test${Date.now()}@test.com`;
+            const password = 'test123';
+            const name = 'Test User ' + Math.floor(Math.random() * 100);
+            
+            try {
+                showResult(`Creating user: ${email}...`);
+                
+                const { data, error } = await supabase
+                    .from('users')
+                    .insert([{
+                        email: email,
+                        password_hash: password,
+                        full_name: name
+                    }])
+                    .select();
+                
+                if (error) {
+                    if (error.code === '23505') {
+                        showResult('⚠️ User already exists (trying different email)...');
+                        createUser(); // Try again
+                    } else {
+                        showResult(`❌ Error: ${error.message}`, true);
+                    }
+                } else {
+                    showResult(`✅ User created! ID: ${data[0].id}`);
+                }
+            } catch (err) {
+                showResult(`❌ Error: ${err.message}`, true);
+            }
+        }
+        
+        async function viewUsers() {
+            try {
+                showResult('Loading users...');
+                
+                const { data: users, error } = await supabase
+                    .from('users')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(10);
+                
+                if (error) {
+                    showResult(`❌ Error: ${error.message}`, true);
+                } else if (!users || users.length === 0) {
+                    showResult('No users found in database.');
+                } else {
+                    let html = `<h3>Found ${users.length} users:</h3>`;
+                    users.forEach(user => {
+                        html += `
+                            <div style="border-bottom: 1px solid #eee; padding: 5px 0;">
+                                <strong>${user.full_name || 'No name'}</strong><br>
+                                Email: ${user.email}<br>
+                                ID: ${user.id.substring(0, 8)}...
+                            </div>
+                        `;
+                    });
+                    showResult(html);
+                }
+            } catch (err) {
+                showResult(`❌ Error: ${err.message}`, true);
+            }
+        }
+        
+        // Auto-test on load
+        window.onload = testConnection;
+    </script>
+</body>
+</html>
